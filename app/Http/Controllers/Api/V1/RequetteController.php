@@ -1005,8 +1005,18 @@ class RequetteController extends Controller
 
                 // 3. Mise à jour du Dossier lié
                 // Il est préférable d'utiliser le modèle directement
-                if ($requette->typerequette->cat == "CAT-1") {
+                /*if ($requette->typerequette->cat == "CAT-1") {
                     $requette->dossier()->update([
+                        'etat' => 'NT',
+                        'tr_tribunal' => 'NT',
+                        'user_tribunal_id' => $request->tribunal_id,
+                        'categorie' => $requette->typerequette->cat ?? null
+                    ]);
+                }*/
+
+                if ($requette->typerequette->cat == "CAT-1") {
+                    $dossier = $requette->dossier;
+                    $dossier->update([
                         'etat' => 'NT',
                         'tr_tribunal' => 'NT',
                         'user_tribunal_id' => $request->tribunal_id,
@@ -1279,7 +1289,7 @@ class RequetteController extends Controller
                     ]);
 
                     // --- MISE À JOUR DOSSIER ---
-                    if ($requette->typerequette->cat == "CAT-1") {
+                    /*if ($requette->typerequette->cat == "CAT-1") {
 
                         $requette->dossier()->update([
                             'etat' => 'NT',
@@ -1287,8 +1297,16 @@ class RequetteController extends Controller
                             'user_tribunal_id' => $requette->tribunal_id, // On garde celui d'origine
                             'categorie' => $requette->typerequette->cat ?? null
                         ]);
+                    }*/
+                    if ($requette->typerequette->cat == "CAT-1") {
+                        $dossier = $requette->dossier;
+                        $dossier->update([
+                            'etat' => 'NT',
+                            'tr_tribunal' => 'NT',
+                            'user_tribunal_id' => $requette->tribunal_id, // On garde celui d'origine
+                            'categorie' => $requette->typerequette->cat ?? null
+                        ]);
                     }
-
                     // --- STATUT ---
                     $id_statut = StatutRequette::where('code', 'KO')->value('id');
                     if ($id_statut) {

@@ -266,7 +266,6 @@ class DossierImport implements ToCollection, WithHeadingRow
                         'naturedossiers_id'   => $row['naturedossiers_id'],
                         'detenu_id'           => $detenu->id,
                         'user_id'             => $this->userId,
-                        'user_tribunal_id'    => $row['tribunal_requette'],
                         'categorie'           => $catRequette ?? 'CAT-1',
                         'originedossier'      => 'R',
                     ];
