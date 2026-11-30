@@ -22,6 +22,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(ConvertNullStrings::class);
         // $middleware->append(App\Http\Middleware\CorsMiddleware::class);
         // other middleware if any...
+
+        $middleware->api(append: [
+            \App\Http\Middleware\CleanPdfUploads::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //
