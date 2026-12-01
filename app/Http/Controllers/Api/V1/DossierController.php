@@ -2784,7 +2784,7 @@ class DossierController extends Controller
         /*if (!empty($f['numero'])) {
             $query->where('numero', 'like', '%' . $f['numero'] . '%');
         }*/
-        if (!empty($f['numero'])) {
+        /* if (!empty($f['numero'])) {
             // Recherche sur D-XXXXXXXX (dossier) OU R-XXXXXXXX (requête CAT-1)
             $query->where(function ($q) use ($f) {
                 $q->where('numero', 'like', '%' . $f['numero'] . '%')
@@ -2793,6 +2793,25 @@ class DossierController extends Controller
                             ->whereHas('typerequette', fn($t) => $t->where('cat', 'CAT-1'));
                     });
             });
+        }*/
+
+        if (!empty($f['numero'])) {
+            // Recherche sur D-XXXXXXXX (dossier) OU R-XXXXXXXX (requête CAT-1)
+            // Sous-requête UNION au lieu de OR + whereHas imbriqués (timeout SQL Server)
+            $like      = '%' . trim($f['numero']) . '%';
+            $typeTable = (new TypeRequette())->getTable();
+
+            $idsDossiers = DB::table('dossiers')
+                ->select('id')
+                ->where('numero', 'like', $like);
+
+            $idsRequettes = DB::table('requettes')
+                ->join($typeTable, "$typeTable.id", '=', 'requettes.typerequette_id')
+                ->where("$typeTable.cat", 'CAT-1')
+                ->where('requettes.numero', 'like', $like)
+                ->select('requettes.dossier_id as id');
+
+            $query->whereIn('dossiers.id', $idsDossiers->union($idsRequettes));
         }
         if (!empty($f['numero_dapg'])) {
             $query->where('numero_dapg', 'like', '%' . $f['numero_dapg'] . '%');
