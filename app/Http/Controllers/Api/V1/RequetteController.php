@@ -28,6 +28,7 @@ use App\Models\TypeRequette;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use App\Models\MotifGreffe;
+use App\Models\User;
 
 
 class RequetteController extends Controller
@@ -145,10 +146,19 @@ class RequetteController extends Controller
         }
 
         // Filtre : ممثل ن.ع assigné à la requête
-        if (!empty($f['user_parquet'])) {
+        /*if (!empty($f['user_parquet'])) {
             $query->where('user_parquet', $f['user_parquet']);
+        }*/
+        if (!empty($f['user_parquet'])) {
+            if ($f['user_parquet'] === 'NON_TRANSFERE') {
+                $query->where(function ($q) {
+                    $q->whereNull('etat_parquet')
+                        ->orWhere('etat_parquet', 'KO');
+                });
+            } else {
+                $query->where('user_parquet', $f['user_parquet']);
+            }
         }
-
         // Filtre : état de la requête chez le ممثل ن.ع (منجز / غير منجز)
         if (!empty($f['etat_parquet_filter'])) {
             if ($f['etat_parquet_filter'] === 'TR') {
@@ -316,7 +326,7 @@ class RequetteController extends Controller
             'requette' => $requette->load('statutrequettes')
         ], 200);
     }*/
-    public function addReponseRequette(UpdateRequetteRequest $request, $requette_id)
+    public function addReponseRequette(UpdateRequetteRequest $request, $requette_id, OperationService $operationService)
     {
         // 1. Logique métier immédiate (Base de données)
         $requette = Requette::findOrFail($requette_id);
@@ -492,14 +502,22 @@ class RequetteController extends Controller
             }
             $requette->statutrequettes()->attach([$id_staut]);
         }
-
+        // ← AJOUT : historique
+        if ($request->statutRequette == 'OK') {
+            $operationService->logOperation(
+                $dossier->id,
+                'TR-TERMINER-REQUETTE',
+                $requette->id,
+                (int) Auth::id()
+            );
+        }
         // 5. Réponse Immédiate
         return response()->json([
             'message' => 'Statut mis à jour. L\'upload des documents a démarré en arrière-plan.',
             'requette' => $requette->load('statutrequettes')
         ], 200);
     }
-    public function addReponseGreffeRequette(UpdateGreffeRequetteRequest $request, $requette_id)
+    public function addReponseGreffeRequette(UpdateGreffeRequetteRequest $request, $requette_id, OperationService $operationService)
     {
         // L'injection de OpenBeeService n'est plus nécessaire ici.
 
@@ -628,7 +646,13 @@ class RequetteController extends Controller
         $requette->user_greffe = $request->user_tribunal;
 
         $requette->save();*/
-
+            // ← AJOUT : historique
+            $operationService->logOperation(
+                $dossier->id,
+                'TR-TRAITE-PAR-GREFFE',
+                $requette->id,
+                (int) Auth::id()
+            );
 
             // 5. Réponse Immédiate
             return response()->json([
@@ -641,7 +665,7 @@ class RequetteController extends Controller
     }
 
 
-    public function addReponseParquetRequette(Request $request, $requette_id)
+    public function addReponseParquetRequette(Request $request, $requette_id, OperationService $operationService)
     {
 
         /**/
@@ -732,7 +756,14 @@ class RequetteController extends Controller
         $dossier->save();
         // $requette->save();
 
-
+        // ← AJOUT : historique
+        $operationService->logOperation(
+            $dossier->id,
+            'TR-TRAITE-PAR-PARQUET',
+            $requette->id,
+            (int) Auth::id(),
+            User::where('id', $request->user_id)->value('name')
+        );
 
         // 5. Réponse Immédiate
         return response()->json([
@@ -1326,7 +1357,7 @@ class RequetteController extends Controller
     }
 
 
-    public function forwardRequette(Request $request, Requette $requette)
+    public function forwardRequette(Request $request, Requette $requette, OperationService $operationService)
     {
 
         //   \Log::debug('Forward greffe Requête reçue :', $request->all());
@@ -1345,9 +1376,15 @@ class RequetteController extends Controller
         $requette->save();
         $id_staut = StatutRequette::where('code', 'TR')->value('id');
         $requette->statutrequettes()->attach($id_staut);
+        $userId = (int) Auth::id();
 
 
-
+        $operationService->logOperation(
+            $requette->dossier_id,
+            'TR-ENVOI-TO-GREFFE',
+            $requette->id,
+            (int) Auth::id()
+        );
 
         /*
         // 5. Réponse Immédiate (C'est la clé pour éviter le timeout)
@@ -1359,7 +1396,7 @@ class RequetteController extends Controller
         return new RequetteResource($requette);
     }
 
-    public function forwardParquetRequette(Request $request, Requette $requette)
+    public function forwardParquetRequette(Request $request, Requette $requette, OperationService $operationService)
     {
         $data = $request->validate([
 
@@ -1378,7 +1415,14 @@ class RequetteController extends Controller
         $requette->statutrequettes()->attach($id_staut);
 
 
-
+        // ← AJOUT : historique
+        $operationService->logOperation(
+            $requette->dossier_id,
+            'TR-ENVOI-TO-PARQUET',
+            $requette->id,
+            (int) Auth::id(),
+            User::where('id', $request->parquet_user_id)->value('name')
+        );
 
 
 
@@ -1881,7 +1925,7 @@ class RequetteController extends Controller
      * supprime rien : on remet la requête et son dossier à leur état initial
      * (celui juste après la création de la requête, avant tout ضم).
      */
-    public function annulerAntecedentRequette($requette_id)
+    /*public function annulerAntecedentRequette($requette_id)
     {
         $requette = Requette::findOrFail($requette_id);
         $dossier = $requette->dossier;
@@ -1920,8 +1964,66 @@ class RequetteController extends Controller
             'message' => 'تم إلغاء الضم بنجاح',
             'data' => $requette->fresh('dossier'),
         ], 200);
-    }
+    }*/
+    public function annulerAntecedentRequette($requette_id, OperationService $operationService)
+    {
+        $lock = Cache::lock("annuler_antecedent_requette_{$requette_id}", 30);
+        if (!$lock->get()) {
+            return response()->json(['message' => 'عملية إلغاء الضم جارية بالفعل لهذا الطلب'], 409);
+        }
 
+        try {
+            $requette = Requette::with('dossier')->findOrFail($requette_id);
+            $dossier = $requette->dossier;
+
+            if (!$dossier) {
+                return response()->json(['message' => 'Dossier not found'], 404);
+            }
+
+            if ($dossier->has_antecedent !== 'OUI') {
+                return response()->json([
+                    'message' => 'هذا الملف ليس ملفا مضموما، لا يمكن إلغاء الضم',
+                ], 422);
+            }
+
+            DB::transaction(function () use ($requette, $operationService) {
+                // --- Annulation de ce que storeAntecedentRequette() a modifié sur la requête ---
+                $requette->etat_tribunal = null;
+                $requette->date_etat_tribunal = null;
+                $requette->user_tribunal = null;
+                $requette->save();
+
+                // --- Remise à l'état initial du dossier + suppression du lien d'antécédent ---
+                $requette->dossier()->update([
+                    'etat' => 'NT',
+                    'tr_tribunal' => 'NT',
+                    'has_antecedent' => null,
+                    'antecedant_id' => null,
+                ]);
+
+                // --- Statut KO (dernier statut) ---
+                $id_statut = StatutRequette::where('code', 'KO')->value('id');
+                if ($id_statut) {
+                    $requette->statutrequettes()->attach($id_statut);
+                }
+
+                // --- Historique ---
+                $operationService->logOperation(
+                    $requette->dossier_id,
+                    'TR-ANNULER-ANTECEDENT',
+                    $requette->id,
+                    (int) Auth::id()
+                );
+            });
+
+            return response()->json([
+                'message' => 'تم إلغاء الضم بنجاح',
+                'data' => $requette->fresh(['dossier', 'statutrequettes']),
+            ], 200);
+        } finally {
+            $lock->release();
+        }
+    }
     public function AdminMakeRequetteDone(Request $request, $requette_id)
     {
         $requette = Requette::findOrFail($requette_id);
@@ -1946,7 +2048,7 @@ class RequetteController extends Controller
     }
 
 
-    public function reForwardRequetteToGreffe(Request $request,  Requette $requette)
+    public function reForwardRequetteToGreffe(Request $request,  Requette $requette, OperationService $operationService)
     {
         // $dossier = Dossier::findOrFail($dossier_id);
 
@@ -1956,6 +2058,15 @@ class RequetteController extends Controller
         $requette->observation_redirection = $request->observation_redirection;
 
         $requette->save();
+
+        $userId = (int) Auth::id();
+        $operationService->logOperation(
+            $requette->dossier_id,
+            'TR-ENVOI-TO-GREFFE',
+            $requette->id,
+            (int) Auth::id(),
+            $requette->observation_redirection
+        );
 
         return new RequetteResource($requette);
     }
@@ -2008,7 +2119,7 @@ class RequetteController extends Controller
         }
     }
 
-    public function updateInfosOnly(Request $request, $id)
+    public function updateInfosOnly(Request $request, $id, OperationService $operationService)
 
     {
 
@@ -2072,6 +2183,16 @@ class RequetteController extends Controller
         }
 
         $dossier->save();
+
+        // ← AJOUT : historique seulement si une donnée a réellement changé
+        if ($detenu->wasChanged() || $dossier->wasChanged()) {
+            $operationService->logOperation(
+                $dossier->id,
+                'TR-EDIT-INFOS-DOSSIER',
+                $requette->id,
+                (int) Auth::id()
+            );
+        }
         /*  $dossier->update($request->only([
             'numeromp',
             'prison_id'
@@ -2496,7 +2617,7 @@ class RequetteController extends Controller
     }
 
     /** تعذر إنجاز المطلوب في الآن (R) : CAT-1 → requettes + dossiers / CAT-2 → requettes */
-    public function observationGreffe(Request $request, $requette_id)
+    public function observationGreffe(Request $request, $requette_id, OperationService $operationService)
     {
         $validated = $request->validate([
             'motif_greffe_id'    => 'required|integer|exists:motifs_greffe,id',
@@ -2521,7 +2642,7 @@ class RequetteController extends Controller
             'date_observation_greffe' => now()->format('Y-m-d H:i:s.v'),
         ];
 
-        DB::transaction(function () use ($requette, $data) {
+        /*DB::transaction(function () use ($requette, $data) {
             foreach ($data as $k => $v) {
                 $requette->{$k} = $v;
             }
@@ -2534,6 +2655,30 @@ class RequetteController extends Controller
                 }
                 $requette->dossier->save();
             }
+        });*/
+
+        DB::transaction(function () use ($requette, $data, $motif, $operationService) {
+            foreach ($data as $k => $v) {
+                $requette->{$k} = $v;
+            }
+            $requette->save();
+
+            // R de CAT-1 : on met aussi à jour le dossier
+            if ($requette->typerequette?->cat === 'CAT-1' && $requette->dossier) {
+                foreach ($data as $k => $v) {
+                    $requette->dossier->{$k} = $v;
+                }
+                $requette->dossier->save();
+            }
+
+            // ← AJOUT : historique
+            $operationService->logOperation(
+                $requette->dossier_id,
+                'TR-DIFFICULTE-GREFFE',
+                $requette->id,
+                (int) Auth::id(),
+                $motif->libelle . ($data['observation_greffe'] ? ' - ' . $data['observation_greffe'] : '')
+            );
         });
 
         return response()->json([
@@ -2543,7 +2688,7 @@ class RequetteController extends Controller
     }
 
     /** الارجاع لشعبة العفو والافراج المقيد بشروط (R) */
-    public function redirectionGreffeToSglb(Request $request, $requette_id)
+    public function redirectionGreffeToSglb(Request $request, $requette_id, OperationService $operationService)
     {
         $validated = $request->validate([
             'observation' => 'required|string',
@@ -2563,7 +2708,14 @@ class RequetteController extends Controller
         $requette->date_redirecton_greffe_sglb_tr = now()->format('Y-m-d H:i:s.v');
         $requette->observation_redirecton_greffe_sglb_tr = $validated['observation'];
         $requette->save();
-
+        // ← AJOUT : historique
+        $operationService->logOperation(
+            $requette->dossier_id,
+            'TR-REFORWARD-GREFFE-TO-SG',
+            $requette->id,
+            (int) Auth::id(),
+            $validated['observation']
+        );
         return response()->json([
             'message' => 'تم الارجاع بنجاح',
             'data' => $requette->only(['id', 'etat_greffe', 'redirecton_greffe_sglb_tr', 'date_redirecton_greffe_sglb_tr', 'nbr_redirecton_greffe_sglb_tr', 'observation_redirecton_greffe_sglb_tr']),

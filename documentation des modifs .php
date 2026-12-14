@@ -332,3 +332,22 @@ foreach ([
 }
 
 MotifGreffe::orderBy('id')->get(['id', 'code', 'libelle']);
+
+/***********************03/12/2026************************************** */
+DB::table('operations')->where('code', 'DAPG-GET-DEMANDE')->update(['libelle' => 'استيراد الطلب أو الاجراء', 'updated_at' => now()]);
+DB::table('operations')->where('code', 'DAPG-JOINT-D-SP-DOSSIER')->update(['libelle' => 'إرفاق الطلب او الحالة الجنائية أو المراسلة', 'updated_at' => now()]);
+DB::table('operations')->insert([
+    ['code' => 'TR-REFORWARD-GREFFE-TO-SG', 'niveau' => 'TR', 'libelle' => 'الإرجاع من الرئاسة الى شعبة العفو', 'created_at' => now(), 'updated_at' => now()],
+    ['code' => 'TR-DIFFICULTE-GREFFE', 'niveau' => 'TR', 'libelle' => 'تعذر الإنجاز في الآن من طرف الرئاسة', 'created_at' => now(), 'updated_at' => now()],
+    ['code' => 'DAPG-TR-REMETTRE-DAPG-TO-TR', 'niveau' => 'DAPG:TR', 'libelle' => 'الإرجاع من الوزارة الى شعبة العفو', 'created_at' => now(), 'updated_at' => now()],
+    ]);
+    DB::table('operations')->updateOrInsert(['code' => 'TR-DELETE-PJ'], ['niveau' => 'TR', 'libelle' => 'حذف المرفق', 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('operations')->updateOrInsert(['code' => 'TR-GREFFE-DELETE-PJ'], ['niveau' => 'TR', 'libelle' => 'حذف المرفق من طرف الرئاسة', 'created_at' => now(), 'updated_at' => now()]);
+DB::table('operations')->insert([
+        ['code' => 'TR-AJOUTER-AFFAIRE', 'niveau' => 'TR', 'libelle' => 'إضافة قضية', 'created_at' => now(), 'updated_at' => now()],
+    ['code' => 'TR-EDITER-AFFAIRE', 'niveau' => 'TR', 'libelle' => 'تعديل قضية', 'created_at' => now(), 'updated_at' => now()],
+    ['code' => 'TR-CUMULER-DOSSIER', 'niveau' => 'TR', 'libelle' => 'ضم الملف', 'created_at' => now(), 'updated_at' => now()],
+    ['code' => 'TR-ANNULER-CUMULER-DOSSIER', 'niveau' => 'TR', 'libelle' => 'إلغاء ضم الملف', 'created_at' => now(), 'updated_at' => now()],
+]);
+DB::table('operations')->insert(['code' => 'TR-DELETE-AFFAIRE', 'niveau' => 'TR', 'libelle' => 'حذف قضية', 'created_at' => now(), 'updated_at' => now()]);
+DB::table('operations')->insert(['code' => 'TR-ANNULER-ANTECEDENT', 'niveau' => 'TR', 'libelle' => 'إلغاء الضم', 'created_at' => now(), 'updated_at' => now()]);

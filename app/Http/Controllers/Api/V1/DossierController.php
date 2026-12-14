@@ -48,7 +48,8 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 class DossierController extends Controller
 {
 
-
+    // Types de PJ non supprimables (ajouter les ids ici)
+    private const TYPES_PJ_NON_SUPPRIMABLES = [1, 7];
 
     use HasServerSideRowModel;
 
@@ -164,10 +165,21 @@ class DossierController extends Controller
         }
 
         // Filtre : ممثل ن.ع assigné au dossier
-        if (!empty($f['user_parquet'])) {
+        /*if (!empty($f['user_parquet'])) {
             $query->where('user_parquet', $f['user_parquet']);
-        }
+        }*/
 
+
+        if (!empty($f['user_parquet'])) {
+            if ($f['user_parquet'] === 'NON_TRANSFERE') {
+                $query->where(function ($q) {
+                    $q->whereNull('etat_parquet')
+                        ->orWhere('etat_parquet', 'KO');
+                });
+            } else {
+                $query->where('user_parquet', $f['user_parquet']);
+            }
+        }
         // Filtre : état du dossier chez le ممثل ن.ع (منجز / غير منجز)
         if (!empty($f['etat_parquet_filter'])) {
             if ($f['etat_parquet_filter'] === 'TR') {
@@ -367,10 +379,10 @@ class DossierController extends Controller
 
 
 
-    public function store(StoreDossierRequest $request, OpenBeeService $openBee)
+    public function store(StoreDossierRequest $request, OpenBeeService $openBee, OperationService $operationService)
     {
         try {
-            return DB::transaction(function () use ($request, $openBee) {
+            return DB::transaction(function () use ($request, $openBee, $operationService) {
 
                 // 1. Création du Détenu
                 $detenu = new Detenu();
@@ -503,7 +515,13 @@ class DossierController extends Controller
                         $dossier->affaires()->attach($affaire->id);
                     }
                 }
-
+                // ← AJOUT : historique
+                $operationService->logOperation(
+                    $dossier->id,
+                    'TR-OPEN-DEMANDE',
+                    null,
+                    (int) Auth::id()
+                );
                 return response()->json([
                     'message' => 'تم تسجيل الطلب بنجاح',
                     'data' => $dossier,
@@ -673,7 +691,7 @@ class DossierController extends Controller
     }
 */
 
-    public function forwardParquetDossier(Request $request, Dossier $dossier)
+    public function forwardParquetDossier(Request $request, Dossier $dossier, OperationService $operationService)
     {
         $data = $request->validate([
 
@@ -687,6 +705,15 @@ class DossierController extends Controller
         $dossier->etat_parquet = "NT";
         $dossier->user_parquet = $request->parquet_user_id;
         $dossier->save();
+
+        // ← AJOUT : historique
+        $operationService->logOperation(
+            $dossier->id,
+            'TR-ENVOI-TO-PARQUET',
+            null,
+            (int) Auth::id(),
+            User::where('id', $request->parquet_user_id)->value('name')
+        );
 
         return new DossierResource($dossier);
     }
@@ -1219,7 +1246,7 @@ class DossierController extends Controller
         }
     }
 */
-    public function terminerDossierTr(UpdateDossierRequest $request, $dossier_id, OpenBeeService $openBee)
+    public function terminerDossierTr(UpdateDossierRequest $request, $dossier_id, OpenBeeService $openBee, OperationService $operationService)
     {
         Log::debug('terminerDossierTr: Requête reçue :', $request->all());
 
@@ -1366,7 +1393,13 @@ class DossierController extends Controller
                 }                                              // ← AJOUT
                 $dossier->save();
             }
-
+            // ← AJOUT : historique
+            $operationService->logOperation(
+                $dossier->id,
+                'TR-TERMINER-ET-ENVOYER-DOSSIER',
+                null,
+                (int) Auth::id()
+            );
             // 5. Réponse Immédiate
             return response()->json([
                 'message' => 'تم تسجيل الطلب بنجاح. يتم الآن معالجة المرفقات في الخلفية.',
@@ -1376,7 +1409,7 @@ class DossierController extends Controller
             $lock->release();
         }
     }
-    public function terminerGreffeDossierTr(UpdateDossierGreffeRequest $request, $dossier_id, OpenBeeService $openBee)
+    public function terminerGreffeDossierTr(UpdateDossierGreffeRequest $request, $dossier_id, OpenBeeService $openBee, OperationService $operationService)
     {
         Log::debug('terminerGreffeDossierTr-Requête reçue :', $request->all());
 
@@ -1484,7 +1517,13 @@ class DossierController extends Controller
                 $dossier->date_etat_greffe = now()->format('Y-m-d H:i:s.v');
                 $dossier->save();
             }
-
+            // ← AJOUT : historique
+            $operationService->logOperation(
+                $dossier->id,
+                'TR-TRAITE-PAR-GREFFE',
+                null,
+                (int) Auth::id()
+            );
             // 5. Réponse Immédiate
             return response()->json([
                 'message' => 'تم تسجيل الطلب بنجاح. يتم الآن معالجة المرفقات في الخلفية.',
@@ -1497,7 +1536,7 @@ class DossierController extends Controller
 
 
 
-    public function terminerParquetDossierTr(Request $request, $dossier_id, OpenBeeService $openBee)
+    public function terminerParquetDossierTr(Request $request, $dossier_id, OpenBeeService $openBee, OperationService $operationService)
 
     {
 
@@ -1639,6 +1678,15 @@ class DossierController extends Controller
                 $dossier->date_etat_parquet = now()->format('Y-m-d H:i:s.v');
                 $dossier->save();
             }
+
+            // ← AJOUT : historique
+            $operationService->logOperation(
+                $dossier->id,
+                'TR-TRAITE-PAR-PARQUET',
+                null,
+                (int) Auth::id(),
+                User::where('id', $request->user_id)->value('name')
+            );
 
             // 5. Réponse Immédiate (C'est la clé pour éviter le timeout)
             return response()->json([
@@ -1841,15 +1889,37 @@ class DossierController extends Controller
      * Utilisé notamment pour les PJ génériques du formulaire "إرفاق الوثائق والمرفقات"
      * (contenu du type OPENBEE/{numero}_{dossierId}_copie_type_{typepjId}.pdf).
      */
-    public function deletePj($id, OpenBeeService $openBee)
+    //public function deletePj($id, OpenBeeService $openBee, OperationService $operationService)
+    public function deletePj(Request $request, $id, OpenBeeService $openBee, OperationService $operationService)
     {
         $pj = Pj::find($id);
 
         if (!$pj) {
             return response()->json(['message' => 'المرفق غير موجود'], 404);
         }
-
+        if (in_array((int) $pj->typepj_id, self::TYPES_PJ_NON_SUPPRIMABLES, true)) {
+            return response()->json(['message' => 'لا يمكن حذف هذا النوع من المرفقات'], 403);
+        }
         try {
+            $codeOperation = $request->query('source') === 'greffe' ? 'TR-GREFFE-DELETE-PJ' : 'TR-DELETE-PJ';
+
+            // $pj->delete();
+            DB::transaction(function () use ($pj, $operationService, $codeOperation) {
+                $dossierId = $pj->dossier_id ?? Requette::where('id', $pj->requette_id)->value('dossier_id');
+
+                $pj->delete();
+
+                // ← AJOUT : historique
+                $operationService->logOperation(
+                    $dossierId,
+                    $codeOperation,
+                    $pj->requette_id,
+                    (int) Auth::id(),
+                    $pj->observation // nom du document supprimé
+                );
+            });
+
+            // OpenBee en dernier : on ne supprime le fichier que si la BDD a réussi
             if ($pj->contenu) {
                 $filenameSansExtension = pathinfo(basename($pj->contenu), PATHINFO_FILENAME);
                 try {
@@ -1859,9 +1929,6 @@ class DossierController extends Controller
                     Log::warning('Erreur suppression OpenBee pour PJ ID ' . $id . ': ' . $e->getMessage());
                 }
             }
-
-            $pj->delete();
-
             return response()->json(['message' => 'تم حذف المرفق بنجاح']);
         } catch (\Exception $e) {
             Log::error('Erreur suppression PJ ID ' . $id . ': ' . $e->getMessage());
@@ -2374,7 +2441,8 @@ class DossierController extends Controller
             $dossier->id,
             'TR-ENVOI-TO-GREFFE', // Mettez l'ID correspondant à "Ajout requête"
             $requette->id ?? null,
-            $userId
+            $userId,
+
         );
         return new DossierResource($dossier);
     }
@@ -2394,7 +2462,8 @@ class DossierController extends Controller
             $dossier->id,
             'TR-ENVOI-TO-GREFFE', // Mettez l'ID correspondant à "Ajout requête"
             $requette->id ?? null,
-            $userId
+            $userId,
+            $dossier->observation_redirection
         );
         return new DossierResource($dossier);
     }
@@ -2483,7 +2552,7 @@ class DossierController extends Controller
 
         return response()->json(['message' => 'Mise à jour réussie']);
     }*/
-    public function updateInfosOnly(Request $request, $id)
+    public function updateInfosOnly(Request $request, $id, OperationService $operationService)
     {
         Log::info('updateInfosOnly - reçu', $request->all());
 
@@ -2545,6 +2614,15 @@ class DossierController extends Controller
         }
 
         $dossier->save();
+        // ← AJOUT : historique seulement si une donnée a réellement changé
+        if ($detenu->wasChanged() || $dossier->wasChanged()) {
+            $operationService->logOperation(
+                $dossier->id,
+                'TR-EDIT-INFOS-DOSSIER',
+                null,
+                (int) Auth::id()
+            );
+        }
         Log::info('updateInfosOnly - après save', [
             'typedossier_id'    => $dossier->typedossier_id,
             'naturedossiers_id' => $dossier->naturedossiers_id,
@@ -2737,8 +2815,11 @@ class DossierController extends Controller
 
     public function exportStatsReceivedDossiersTr(Request $request)
     {
-        $filters = $request->input('filters', []);
-        unset($filters['dossiers_recus']);
+        /*$filters = $request->input('filters', []);
+        unset($filters['dossiers_recus']);*/
+
+        // Statistiques globales : aucun filtre du formulaire n'est appliqué
+        $filters = [];
 
         $countBy = function (Builder $q, string $col) {
             return $q->select($col)
@@ -2763,6 +2844,11 @@ class DossierController extends Controller
             $f = array_merge($filters, ['typedossier' => $typeId]);
 
             // ---- Tableau 1 : dossiers ----
+            // ---- Tableau 1 : dossiers ----
+            $dossiersTous = $countBy(
+                $this->buildAllReceivedDossiersTrQuery($f),
+                'user_tribunal_id'
+            );
             $dossiersPrets = $countBy(
                 $this->buildAllReceivedDossiersTrQuery($f)
                     ->where('etat', 'OK')->where('tr_tribunal', 'OK'),
@@ -2774,6 +2860,12 @@ class DossierController extends Controller
             );
 
             // ---- Tableau 2 : requêtes CAT-2 ----
+
+            // ---- Tableau 2 : requêtes CAT-2 ----
+            $requettesToutes = $countBy(
+                $this->buildStatsRequettesCat2Query($f),
+                'tribunal_id'
+            );
             $requettesPretes = $countBy(
                 $this->buildStatsRequettesCat2Query($f)->where('etat_tribunal', 'TR'),
                 'tribunal_id'
@@ -2787,12 +2879,20 @@ class DossierController extends Controller
             $sheet->setTitle($nomFeuille);
             $sheet->setRightToLeft(true);
 
-            $next = $this->writeStatsTable($sheet, 1, 'الملفات', $tribunals, $dossiersPrets, $dossiersRecus);
+            /*$next = $this->writeStatsTable($sheet, 1, 'الملفات', $tribunals, $dossiersPrets, $dossiersRecus);
             $this->writeStatsTable($sheet, $next + 1, 'الأجوبة', $tribunals, $requettesPretes, $requettesRecues);
 
             $sheet->getColumnDimension('A')->setWidth(28.3);
             $sheet->getColumnDimension('B')->setWidth(10);
-            $sheet->getColumnDimension('C')->setWidth(14);
+            $sheet->getColumnDimension('C')->setWidth(14);*/
+
+            $next = $this->writeStatsTable($sheet, 1, 'الملفات', $tribunals, $dossiersTous, $dossiersPrets, $dossiersRecus);
+            $this->writeStatsTable($sheet, $next + 1, 'الأجوبة', $tribunals, $requettesToutes, $requettesPretes, $requettesRecues);
+
+            $sheet->getColumnDimension('A')->setWidth(28.3);
+            $sheet->getColumnDimension('B')->setWidth(10);
+            $sheet->getColumnDimension('C')->setWidth(10);
+            $sheet->getColumnDimension('D')->setWidth(14);
         }
 
         $spreadsheet->setActiveSheetIndex(0);
@@ -2847,7 +2947,7 @@ class DossierController extends Controller
     }
 
     /** Écrit un tableau (titre + en-tête + lignes) à partir de $start, retourne la ligne suivante libre */
-    private function writeStatsTable($sheet, int $start, string $titre, $tribunals, $prets, $recus): int
+   /* private function writeStatsTable($sheet, int $start, string $titre, $tribunals, $prets, $recus): int
     {
         $sheet->mergeCells("A$start:C$start");
         $sheet->setCellValue("A$start", $titre);
@@ -2875,8 +2975,38 @@ class DossierController extends Controller
         ]);
 
         return $row + 1; // + 1 ligne vide entre les tableaux
-    }
+    }*/
+    /** Écrit un tableau (titre + en-tête + lignes) à partir de $start, retourne la ligne suivante libre */
+    private function writeStatsTable($sheet, int $start, string $titre, $tribunals, $tous, $prets, $recus): int
+    {
+        $sheet->mergeCells("A$start:D$start");
+        $sheet->setCellValue("A$start", $titre);
 
+        $head = $start + 1;
+        $sheet->fromArray(['المحكمة', 'الكل', 'المنجزة', 'التي تم تسلمها'], null, "A$head");
+
+        $row = $head + 1;
+        foreach ($tribunals as $t) {
+            $sheet->setCellValue("A$row", $t->libelle);
+            $sheet->setCellValue("B$row", (int) ($tous[$t->id] ?? 0));
+            $sheet->setCellValue("C$row", (int) ($prets[$t->id] ?? 0));
+            $sheet->setCellValue("D$row", (int) ($recus[$t->id] ?? 0));
+            $row++;
+        }
+        $last = $row - 1;
+
+        $sheet->getStyle("A$start:D$last")->applyFromArray([
+            'font'      => ['name' => 'Calibri', 'size' => 11],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
+        ]);
+        $sheet->getStyle("A$start:D$head")->applyFromArray([
+            'font' => ['bold' => true],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'FFFF00']],
+        ]);
+
+        return $row + 1; // + 1 ligne vide entre les tableaux
+    }
     private function buildAllReceivedDossiersTrQuery(array $f): Builder
     {
         $query = Dossier::with([
@@ -2915,8 +3045,47 @@ class DossierController extends Controller
 
         $this->applyCommonDossierTrFilters($query, $f);
 
-        if (!empty($f['dossiers_recus'])) {
+        /*if (!empty($f['dossiers_recus'])) {
             $query->where('tr_dapg', 'OK');
+        }*/
+
+        // التسلم من طرف الوزارة : '' = الكل | 'OUI' = تم تسلمها | 'NON' = لم يتم تسلمها
+        $recus = $f['dossiers_recus'] ?? '';
+        if ($recus === 'OUI' || $recus === true) {
+            $query->where('tr_dapg', 'OK');
+        } elseif ($recus === 'NON') {
+            $query->where(function ($q) {
+                $q->whereNull('tr_dapg')->orWhere('tr_dapg', '!=', 'OK');
+            });
+        }
+
+        // تاريخ الانجاز : D -> date_etat_ok / R -> date_tr_tribunal si tr_tribunal = OK (même règle que la grille)
+        $readyDebut = $this->extractDate($f['date_readiness_debut'] ?? null);
+        $readyFin   = $this->extractDate($f['date_readiness_fin'] ?? null);
+        if ($readyDebut || $readyFin) {
+            $bornes = function ($q, string $col) use ($readyDebut, $readyFin) {
+                if ($readyDebut) $q->whereDate($col, '>=', $readyDebut);
+                if ($readyFin)   $q->whereDate($col, '<=', $readyFin);
+            };
+            $query->where(function ($w) use ($bornes) {
+                $w->where(function ($d) use ($bornes) {
+                    $d->where('originedossier', 'D');
+                    $bornes($d, 'date_etat_ok');
+                })->orWhere(function ($r) use ($bornes) {
+                    $r->where('originedossier', 'R')->where('tr_tribunal', 'OK');
+                    $bornes($r, 'date_tr_tribunal');
+                });
+            });
+        }
+
+        // تاريخ التسلم من طرف الوزارة
+        $dapgDebut = $this->extractDate($f['date_tr_dapg_debut'] ?? null);
+        $dapgFin   = $this->extractDate($f['date_tr_dapg_fin'] ?? null);
+        if ($dapgDebut) {
+            $query->whereDate('date_tr_dapg', '>=', $dapgDebut);
+        }
+        if ($dapgFin) {
+            $query->whereDate('date_tr_dapg', '<=', $dapgFin);
         }
 
         return $query;
@@ -4429,7 +4598,7 @@ class DossierController extends Controller
         return $query;
     }
 
-    public function updateNumeroDapgSortie(Request $request, $id)
+    /* public function updateNumeroDapgSortie(Request $request, $id)
     {
         $dossier = Dossier::findOrFail($id);
 
@@ -4454,7 +4623,35 @@ class DossierController extends Controller
             'data' => $dossier->fresh(),
         ]);
     }
+*/
 
+    public function updateNumeroDapgSortie(Request $request, $id)
+    {
+        $dossier = Dossier::findOrFail($id);
+
+        $validated = $request->validate([
+            'numero_dapg' => [
+                'nullable',
+                'string',
+                Rule::unique('dossiers', 'numero_dapg')
+                    ->ignore($dossier->id)
+                    ->where(fn($q) => $q->where('typedossier_id', $dossier->typedossier_id)),
+            ],
+            'date_sortie' => ['nullable', 'date'],
+        ], [
+            'numero_dapg.unique' => 'رقم الملف بالوزارة موجود مسبقاً لنفس نوع الملف',
+        ]);
+
+        $dossier->update([
+            'numero_dapg' => array_key_exists('numero_dapg', $validated) ? $validated['numero_dapg'] : $dossier->numero_dapg,
+            'date_sortie' => array_key_exists('date_sortie', $validated) ? $validated['date_sortie'] : $dossier->date_sortie,
+        ]);
+
+        return response()->json([
+            'message' => 'تم التحديث بنجاح',
+            'data' => $dossier->fresh(),
+        ]);
+    }
 
     public function recevoirDossierDapg(Request $request, $id, OperationService $operationService)
     {
@@ -4691,7 +4888,7 @@ class DossierController extends Controller
         }
     }
 
-    public function retournerDossierTribunal(Request $request, $id)
+    public function retournerDossierTribunal(Request $request, $id, OperationService $operationService)
     {
         $validated = $request->validate([
             'observation_retour_dapg_tr' => 'required|string',
@@ -4705,9 +4902,10 @@ class DossierController extends Controller
             return response()->json(['message' => 'لا يمكن إرجاع ملف تم تسلمه مسبقاً'], 422);
         }
 
-        return DB::transaction(function () use ($dossier, $validated) {
+        return DB::transaction(function () use ($dossier, $validated, $operationService) {
             $obs = $validated['observation_retour_dapg_tr'];
             $isR = $dossier->originedossier === 'R';
+            $requette = null; // ← AJOUT
 
             // --- DOSSIER : retour à l'état initial ---
             $dossier->observation_retour_dapg_tr = $obs;
@@ -4756,7 +4954,14 @@ class DossierController extends Controller
                     Log::warning("retournerDossierTribunal: dossier {$dossier->id} sans requête CAT-1");
                 }
             }
-
+            // ← AJOUT : historique
+            $operationService->logOperation(
+                $dossier->id,
+                'DAPG-TR-REMETTRE-DAPG-TO-TR',
+                $requette->id ?? null,
+                (int) Auth::id(),
+                $obs
+            );
             return response()->json([
                 'message' => 'تم إرجاع الملف للمحكمة بنجاح',
                 'data' => $dossier->fresh(),
@@ -5045,7 +5250,7 @@ class DossierController extends Controller
     }
 
     /** تعذر إنجاز المطلوب في الآن (D) : table dossiers uniquement, sans changer l'état */
-    public function observationGreffe(Request $request, $id)
+    public function observationGreffe(Request $request, $id, OperationService $operationService)
     {
         $validated = $request->validate([
             'motif_greffe_id'    => 'required|integer|exists:motifs_greffe,id',
@@ -5068,7 +5273,14 @@ class DossierController extends Controller
         $dossier->observation_greffe = $validated['observation_greffe'] ?? null;
         $dossier->date_observation_greffe = now()->format('Y-m-d H:i:s.v');
         $dossier->save();
-
+        // ← AJOUT : historique
+        $operationService->logOperation(
+            $dossier->id,
+            'TR-DIFFICULTE-GREFFE',
+            null,
+            (int) Auth::id(),
+            $motif->libelle . ($dossier->observation_greffe ? ' - ' . $dossier->observation_greffe : '')
+        );
         return response()->json([
             'message' => 'تم تسجيل السبب بنجاح',
             'data' => $dossier->only(['id', 'motif_greffe_id', 'observation_greffe', 'date_observation_greffe']),
@@ -5076,7 +5288,7 @@ class DossierController extends Controller
     }
 
     /** الارجاع لشعبة العفو والافراج المقيد بشروط (D) */
-    public function redirectionGreffeToSglb(Request $request, $id)
+    public function redirectionGreffeToSglb(Request $request, $id, OperationService $operationService)
     {
         $validated = $request->validate([
             'observation' => 'required|string',
@@ -5097,9 +5309,71 @@ class DossierController extends Controller
         $dossier->observation_redirecton_greffe_sglb_tr = $validated['observation'];
         $dossier->save();
 
+        // ← AJOUT : historique
+        $operationService->logOperation(
+            $dossier->id,
+            'TR-REFORWARD-GREFFE-TO-SG',
+            null,
+            (int) Auth::id(),
+            $validated['observation']
+        );
+
         return response()->json([
             'message' => 'تم الارجاع بنجاح',
             'data' => $dossier->only(['id', 'etat_greffe', 'redirecton_greffe_sglb_tr', 'date_redirecton_greffe_sglb_tr', 'nbr_redirecton_greffe_sglb_tr', 'observation_redirecton_greffe_sglb_tr']),
         ]);
+    }
+
+    /** Historique des opérations (TR seulement, ou TR + DAPG si mode=ALL) */
+    public function historiqueTr(Request $request)
+    {
+        $request->validate([
+            'dossier_id'  => 'required|integer',
+            'requette_id' => 'nullable|integer',
+            'mode'        => 'nullable|in:TR,ALL',
+        ]);
+
+        $mode = $request->mode ?? 'TR';
+
+        // Accès : TR → role 1 / groupe 2 ; ALL → role 3 / groupe 1 ou 2
+        $user = Auth::user();
+        $autorise = $user && (
+            ($mode === 'TR'  && $user->role_id == 1 && $user->groupe_id == 2) ||
+            ($mode === 'ALL' && $user->role_id == 3 && in_array((int) $user->groupe_id, [1, 2], true))
+        );
+        if (!$autorise) {
+            return response()->json(['message' => 'غير مسموح لك بالقيام بهذا الإجراء'], 403);
+        }
+
+        $requetteId = $request->requette_id;
+
+        $operations = DB::table('historiques_operations as h')
+            ->join('operations as o', 'o.id', '=', 'h.operation_id')
+            ->leftJoin('users as u', 'u.id', '=', 'h.user_id')
+            ->where('h.dossier_id', $request->dossier_id)
+            ->when($mode === 'TR', fn($q) => $q->where('o.niveau', 'TR'))
+            ->when($mode === 'ALL', function ($q) {
+                $q->where(function ($w) {
+                    $w->where('o.niveau', 'like', '%TR%')->orWhere('o.niveau', 'like', '%DAPG%');
+                });
+            })
+            ->when($requetteId, function ($q) use ($requetteId) {
+                $q->where(function ($w) use ($requetteId) {
+                    $w->where('h.requette_id', $requetteId)->orWhereNull('h.requette_id');
+                });
+            })
+            ->orderByDesc('h.date_action')
+            ->orderByDesc('h.id')
+            ->get([
+                'h.id',
+                'h.date_action',
+                'o.code',
+                'o.niveau',
+                'o.libelle',
+                'u.name as user_name',
+                'h.observation_operation',
+            ]);
+
+        return response()->json(['data' => $operations]);
     }
 }

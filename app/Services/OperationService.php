@@ -12,7 +12,7 @@ class OperationService
     /**
      * Enregistre une trace dans l'historique en utilisant le CODE de l'opération
      */
-    public function logOperation(int $dossierId, string $operationCode, ?int $reqId = null, int $userId)
+    public function logOperation(int $dossierId, string $operationCode, ?int $reqId = null, int $userId, ?string $observation = null)
     {
         // 1. Récupérer l'ID de l'opération via son code (avec mise en cache)
         if (!isset(self::$operationCache[$operationCode])) {
@@ -23,20 +23,19 @@ class OperationService
 
         $opId = self::$operationCache[$operationCode];
 
-        // 2. Si le code n'existe pas en base, on peut soit lever une erreur, soit ignorer
         if (!$opId) {
             throw new \Exception("Le code opération '$operationCode' n'existe pas dans la table operations.");
         }
 
-        // 3. Insertion avec votre logique initiale
         return DB::table('historiques_operations')->insert([
-            'dossier_id'   => $dossierId,
-            'requette_id'  => $reqId,
-            'user_id'      => $userId,
-            'operation_id' => $opId,
-            'date_action'  => now(),
-            'created_at'   => now(),
-            'updated_at'   => now(),
+            'dossier_id'            => $dossierId,
+            'requette_id'           => $reqId,
+            'user_id'               => $userId,
+            'operation_id'          => $opId,
+            'observation_operation' => $observation,
+            'date_action'           => now(),
+            'created_at'            => now(),
+            'updated_at'            => now(),
         ]);
     }
 }

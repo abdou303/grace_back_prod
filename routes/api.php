@@ -165,6 +165,7 @@ Route::prefix('v1')->group(function () {
         Route::put('/tr-utilisateurs/{id}', [UtilisateurController::class, 'updateTrUser']);
         Route::put('/requettes/{id}/recevoir-dapg', [RequetteController::class, 'recevoirRequetteCAT2']);
         Route::post('/dossiers/{dossier}/pjs-details', [DossierController::class, 'addPjsFromDetails']);
+        Route::delete('/pjs/{id}', [DossierController::class, 'deletePj']);
         Route::put('/dossier/{id}/numero-dapg-sortie', [DossierController::class, 'updateNumeroDapgSortie']);
         Route::get('/import-historique', [DossierImportController::class, 'historique']);
         Route::delete('/import-historique/{id}', [DossierImportController::class, 'deleteHistorique']);
@@ -199,5 +200,6 @@ Route::prefix('v1')->group(function () {
         Route::post('/dossiers-requettes-transferees-greffe/export', [DossierController::class, 'exportDossiersRequettesTransfereesGreffe']);
         Route::get('motifs-greffe', [MotifGreffeController::class, 'index']);
         Route::post('dossiers/received-tr/stats-export', [DossierController::class, 'exportStatsReceivedDossiersTr']);
+        Route::get('/historiques-tr', [DossierController::class, 'historiqueTr']);
     });
 });
