@@ -107,7 +107,17 @@ class Dossier extends Model
         'observation_redirecton_greffe_sglb_tr',
 
     ];
-
+    protected static function booted()
+    {
+        // Le libellé du tribunal est TOUJOURS déduit de user_tribunal_id
+        static::saving(function (Dossier $dossier) {
+            if ($dossier->isDirty('user_tribunal_id')) {
+                $dossier->user_tribunal_libelle = $dossier->user_tribunal_id
+                    ? Tribunal::where('id', $dossier->user_tribunal_id)->value('libelle')
+                    : null;
+            }
+        });
+    }
     public function affaires()
     {
 
@@ -212,5 +222,9 @@ class Dossier extends Model
     public function motifGreffe()
     {
         return $this->belongsTo(\App\Models\MotifGreffe::class, 'motif_greffe_id');
+    }
+    public function antecedant()
+    {
+        return $this->belongsTo(Dossier::class, 'antecedant_id');
     }
 }

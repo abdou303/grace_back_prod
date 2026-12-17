@@ -193,7 +193,20 @@ class DossierController extends Controller
                 });
             }
         }
-
+        // Filtre : الملفات التي تم ارجاعها
+        // '' = sans filtre | ALL = tous les retournés | GREFFE = الرئاسة | DAPG = الوزارة
+        if (!empty($f['retour_filter'])) {
+            if ($f['retour_filter'] === 'GREFFE') {
+                $query->where('redirecton_greffe_sglb_tr', 1);
+            } elseif ($f['retour_filter'] === 'DAPG') {
+                $query->whereNotNull('etat_retour_dapg_tr');
+            } elseif ($f['retour_filter'] === 'ALL') {
+                $query->where(function ($q) {
+                    $q->where('redirecton_greffe_sglb_tr', 1)
+                        ->orWhereNotNull('etat_retour_dapg_tr');
+                });
+            }
+        }
         return $query;
     }
     /**
@@ -448,7 +461,7 @@ class DossierController extends Controller
                 $dossier->objetdemande_id = is_numeric($request->objetdemande) ? (int) $request->objetdemande : null;
                 $dossier->user_id = $request->user_id;
                 $dossier->user_tribunal_id = $request->tribunal_user_id;
-                $dossier->user_tribunal_libelle = $request->tribunal_user_libelle;
+                //$dossier->user_tribunal_libelle = $request->tribunal_user_libelle;
                 $dossier->numeromp = $request->numeromp;
                 $dossier->detenu_id = $detenu->id;
                 $dossier->prison_id = is_numeric($request->prison) ? (int) $request->prison : null;
@@ -753,7 +766,7 @@ class DossierController extends Controller
                     $dossier->objetdemande_id = isset($request->objetdemande) && is_numeric($request->objetdemande) ? (int) $request->objetdemande : null;
                     $dossier->user_id = $request->user_id;
                     $dossier->user_tribunal_id = $request->tribunal_user_id;
-                    $dossier->user_tribunal_libelle = $request->tribunal_user_libelle;
+                    //$dossier->user_tribunal_libelle = $request->tribunal_user_libelle;
                     $dossier->numeromp = $request->numeromp;
                     $dossier->detenu_id = $request->detenu_id;
 
@@ -1288,8 +1301,11 @@ class DossierController extends Controller
             $dossier->sourcedemande_id = $request->sourcedemande;
             $dossier->objetdemande_id = isset($request->objetdemande) && is_numeric($request->objetdemande) ? (int) $request->objetdemande : null;
             $dossier->user_id = $request->user_id;
-            $dossier->user_tribunal_id = $request->tribunal_user_id;
-            $dossier->user_tribunal_libelle = $request->tribunal_user_libelle;
+            /*$dossier->user_tribunal_id = $request->tribunal_user_id;
+            $dossier->user_tribunal_libelle = $request->tribunal_user_libelle;*/
+            if (empty($dossier->user_tribunal_id)) {
+                $dossier->user_tribunal_id = $request->tribunal_user_id;
+            }
             $dossier->numeromp = $request->numeromp;
             $dossier->prison_id = isset($request->prison) && is_numeric($request->prison) ? (int) $request->prison : null;
             $dossier->numero_detention = $request->numerolocal;
@@ -1721,6 +1737,9 @@ class DossierController extends Controller
             'requettes.typerequette',
             'prison',
             'LibelleTribunalUtilisateur',
+            'antecedant',
+            'antecedant.detenu',
+            'antecedant.typedossier',
         ])->findOrFail($id);
 
         return new DossierResource($dossier);
@@ -2341,7 +2360,7 @@ class DossierController extends Controller
             'data' => $query->limit(10)->get()
         ]);
     }*/
-    public function searchMultiple(Request $request)
+    /*public function searchMultiple(Request $request)
     {
         $nom = $request->input('nom');
         $prenom = $request->input('prenom');
@@ -2429,8 +2448,149 @@ class DossierController extends Controller
             'count' => $query->count(),
             'data' => $query->limit(10)->get()
         ]);
+    }*/
+
+    /** Table de normalisation arabe (même ordre en PHP et en SQL) */
+    private function arNormMap(): array
+    {
+        return [
+            'أ' => 'ا',
+            'إ' => 'ا',
+            'آ' => 'ا',
+            'ٱ' => 'ا',
+            'ة' => 'ه',
+            'ى' => 'ي',
+            'ؤ' => 'و',
+            'ئ' => 'ي',
+            'ـ' => '',
+            'ً' => '',
+            'ٌ' => '',
+            'ٍ' => '',
+            'َ' => '',
+            'ُ' => '',
+            'ِ' => '',
+            'ّ' => '',
+            'ْ' => '',
+        ];
     }
 
+    /** Normalise une valeur saisie (côté PHP) */
+    private function arNormPhp(?string $s): string
+    {
+        $map = $this->arNormMap();
+        $s = ' ' . trim((string) $s);
+        $s = str_replace(array_keys($map), array_values($map), $s);
+        $s = str_replace(' ال', ' ', $s);   // "ال" en début de mot
+        $s = str_replace(' ', '', $s);
+        return mb_strtoupper($s, 'UTF-8');
+    }
+
+    /** Même normalisation appliquée à une colonne (côté SQL Server) */
+    private function arNormSql(string $col): string
+    {
+        // Collation binaire : REPLACE exact sur chaque caractère (tashkeel inclus)
+        $expr = "((N' ' + LTRIM(RTRIM(ISNULL($col, N'')))) COLLATE Arabic_BIN)";
+        foreach ($this->arNormMap() as $from => $to) {
+            $expr = "REPLACE($expr, N'$from', N'$to')";
+        }
+        $expr = "REPLACE($expr, N' ال', N' ')";
+        $expr = "REPLACE($expr, N' ', N'')";
+        return "UPPER($expr)";
+    }
+    public function searchMultiple(Request $request)
+    {
+        $dossier_id    = $request->input('dossier_id');
+        $nom           = trim((string) $request->input('nom'));
+        $prenom        = trim((string) $request->input('prenom'));
+        $cin           = trim((string) $request->input('cin'));
+        $num_det       = trim((string) $request->input('numero_detention'));
+        $user_tribunal = $request->input('user_tribunal');
+
+        // Point 3 : toutes les affaires du dossier actuel (pas seulement la 1ère)
+        $affaires = $dossier_id
+            ? (Dossier::find($dossier_id)?->affaires ?? collect())
+            : collect();
+
+        $query = Dossier::with([
+            'detenu',
+            'detenu.profession',
+            'detenu.nationalite',
+            'garants',
+            'garants.province',
+            'garants.tribunal',
+            'comportement',
+            'affaires',
+            'requettes',
+            'requettes.typerequette',
+            'affaires.tribunal',
+            'affaires.peine',
+            'affaires.peine.prisons',
+            'categoriedossier',
+            'naturedossier',
+            'typemotifdossier',
+            'typedossier',
+            'pjs',
+            'pjs.affaire',
+            'prison',
+            'objetdemande',
+            'sourcedemande',
+        ])->where('categorie', 'CAT-1')->where('user_tribunal_id', $user_tribunal)->where(function ($q) {
+            $q->where('has_antecedent', '!=', 'OUI')
+                ->orWhereNull('has_antecedent');
+        });
+
+        // Point 1 : exclure le dossier actuel AVANT le limit(10)
+        if ($dossier_id) {
+            $query->where('id', '!=', $dossier_id);
+        }
+
+        $query->where(function ($q) use ($nom, $prenom, $cin, $num_det, $affaires) {
+
+            // Point 2 : nom ET prénom comparés après normalisation (2 ordres)
+            if ($nom !== '' && $prenom !== '') {
+                $nNom    = $this->arNormPhp($nom);
+                $nPrenom = $this->arNormPhp($prenom);
+                $sqlNom    = $this->arNormSql('nom');
+                $sqlPrenom = $this->arNormSql('prenom');
+
+                $q->orWhereHas('detenu', function ($sub) use ($nNom, $nPrenom, $sqlNom, $sqlPrenom) {
+                    $sub->where(function ($sq) use ($nNom, $nPrenom, $sqlNom, $sqlPrenom) {
+                        $sq->whereRaw("$sqlNom = ? AND $sqlPrenom = ?", [$nNom, $nPrenom])
+                            ->orWhereRaw("$sqlNom = ? AND $sqlPrenom = ?", [$nPrenom, $nNom]);
+                    });
+                });
+            }
+
+            // CIN : égalité exacte
+            if ($cin !== '') {
+                $q->orWhereHas('detenu', function ($sub) use ($cin) {
+                    $sub->where('cin', $cin);
+                });
+            }
+
+            // Numéro de détention : égalité exacte
+            if ($num_det !== '') {
+                $q->orWhere('numero_detention', $num_det);
+            }
+
+            // Point 3 : chaque affaire du dossier actuel
+            foreach ($affaires as $a) {
+                if ($a->numero && $a->code && $a->annee) {
+                    $q->orWhereHas('affaires', function ($sub) use ($a) {
+                        $sub->where('numero', $a->numero)
+                            ->where('code', $a->code)
+                            ->where('annee', $a->annee);
+                    });
+                }
+            }
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'count'  => $query->count(),
+            'data'   => $query->limit(10)->get(),
+        ]);
+    }
     public function forwardDossier(Request $request, Dossier $dossier, OperationService $operationService)
     {
         $dossier->date_envoi_greffe = now()->format('Y-m-d H:i:s.v');
@@ -4696,13 +4856,20 @@ class DossierController extends Controller
             }
 
             // ← AJOUT : historique de l'opération
-            $operationService->logOperation(
+            /*$operationService->logOperation(
                 $dossier->id,
                 'DAPG-RECEVOIR-DOSSIER',
                 $requette->id ?? null,
                 (int) Auth::id()
+            );*/
+            // ← AJOUT : historique de l'opération
+            $operationService->logOperation(
+                $dossier->id,
+                'DAPG-RECEVOIR-DOSSIER',
+                $requette->id ?? null,
+                (int) Auth::id(),
+                !empty($validated['numero_dapg']) ? $validated['numero_dapg'] : null
             );
-
             return response()->json([
                 'message' => 'تم تسلم الملف بنجاح',
                 'data' => $dossier->fresh(),

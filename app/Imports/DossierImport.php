@@ -185,7 +185,7 @@ class DossierImport implements ToCollection, WithHeadingRow
                     $catRequette = TypeRequette::where('id', $row['type_requette'])->value('cat');
 
                     // CAT-1 : une seule par dossier
-                    if ($catRequette === 'CAT-1') {
+                    /*if ($catRequette === 'CAT-1') {
                         $dejaCat1 = Requette::where('dossier_id', $existingDossier->id)
                             ->whereIn('typerequette_id', TypeRequette::select('id')->where('cat', 'CAT-1'))
                             ->exists();
@@ -193,6 +193,9 @@ class DossierImport implements ToCollection, WithHeadingRow
                         if ($dejaCat1) {
                             return; // ignorée
                         }
+                    }*/
+                    if ($catRequette === 'CAT-1') {
+                        return; // ignorée
                     }
                     // CAT-2 : toujours ajoutée
 

@@ -31,6 +31,7 @@ use App\Models\MotifGreffe;
 use App\Models\User;
 
 
+
 class RequetteController extends Controller
 {
 
@@ -181,6 +182,22 @@ class RequetteController extends Controller
         $query->whereHas('typerequette', function ($q) use ($cats) {
             $q->whereIn('cat', $cats);
         });
+
+
+        // Filtre : الملفات التي تم ارجاعها
+        // '' = sans filtre | ALL = tous les retournés | GREFFE = الرئاسة | DAPG = الوزارة
+        if (!empty($f['retour_filter'])) {
+            if ($f['retour_filter'] === 'GREFFE') {
+                $query->where('redirecton_greffe_sglb_tr', 1);
+            } elseif ($f['retour_filter'] === 'DAPG') {
+                $query->whereNotNull('etat_retour_dapg_tr');
+            } elseif ($f['retour_filter'] === 'ALL') {
+                $query->where(function ($q) {
+                    $q->where('redirecton_greffe_sglb_tr', 1)
+                        ->orWhereNotNull('etat_retour_dapg_tr');
+                });
+            }
+        }
         return $query;
     }
 
@@ -1889,7 +1906,8 @@ class RequetteController extends Controller
         if ($request->statutRequette == 'OK') {
             $requette->etat_tribunal = 'TR';
             $requette->date_etat_tribunal = now()->format('Y-m-d H:i:s.v');
-            $requette->user_tribunal = $request->user_tribunal;
+            // $requette->user_tribunal = $request->user_tribunal;
+            $requette->user_tribunal = $request->user_tribunal ?? $request->user_id ?? Auth::id();
             $requette->dossier()->update([
                 'etat' => 'OK',
                 'tr_tribunal' => 'OK',
