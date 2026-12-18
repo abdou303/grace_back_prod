@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\PartenaireController;
 use App\Http\Controllers\Api\V1\RequetteController;
 use App\Http\Controllers\Api\V1\AvisController;
 use App\Http\Controllers\Api\V1\ChoixNonRecoursController;
+use App\Http\Controllers\Api\V1\CommissionController;
 use App\Http\Controllers\Api\V1\ComportementController;
 use App\Http\Controllers\Api\V1\DossierImportController;
 use App\Http\Controllers\Api\V1\FichePdfController;
@@ -201,5 +202,26 @@ Route::prefix('v1')->group(function () {
         Route::get('motifs-greffe', [MotifGreffeController::class, 'index']);
         Route::post('dossiers/received-tr/stats-export', [DossierController::class, 'exportStatsReceivedDossiersTr']);
         Route::get('/historiques-tr', [DossierController::class, 'historiqueTr']);
+
+
+
+
+
+
+        /***************************Commision********************************** */
+        Route::prefix('commission')->group(function () {
+            Route::get('membres', [CommissionController::class, 'membres']);
+            Route::get('candidats', [CommissionController::class, 'candidats']);
+            Route::post('membres', [CommissionController::class, 'ajouterMembre']);
+            Route::patch('membres/{membre}/toggle', [CommissionController::class, 'toggleActif']);
+            Route::post('import', [CommissionController::class, 'importer']);
+            Route::get('reunions', [CommissionController::class, 'reunions']);
+            Route::post('reunions/{reunion}/distribuer', [CommissionController::class, 'distribuer']);
+            Route::delete('reunions/{reunion}', [CommissionController::class, 'supprimerReunion']);
+            Route::get('mes-dossiers', [CommissionController::class, 'mesDossiers']);
+            Route::post('dossiers/{ligne}/lu', [CommissionController::class, 'marquerLu']);
+            Route::get('dossiers/{ligne}', [CommissionController::class, 'dossierCommission']);
+            Route::get('mes-dossiers/historique', [CommissionController::class, 'historiqueMembre']);
+        });
     });
 });
