@@ -351,3 +351,5 @@ DB::table('operations')->insert([
 ]);
 DB::table('operations')->insert(['code' => 'TR-DELETE-AFFAIRE', 'niveau' => 'TR', 'libelle' => 'حذف قضية', 'created_at' => now(), 'updated_at' => now()]);
 DB::table('operations')->insert(['code' => 'TR-ANNULER-ANTECEDENT', 'niveau' => 'TR', 'libelle' => 'إلغاء الضم', 'created_at' => now(), 'updated_at' => now()]);
+/**************************************************************************** */
+DB::table('operations')->insert(['code' => 'DAPG-RETOURNER-REQUETTE', 'niveau' => 'DAPG:TR', 'libelle' => 'إرجاع الاجراء إلى المحكمة', 'created_at' => now(), 'updated_at' => now()]);

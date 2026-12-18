@@ -165,6 +165,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/tr-utilisateurs', [UtilisateurController::class, 'storeTrUser']);
         Route::put('/tr-utilisateurs/{id}', [UtilisateurController::class, 'updateTrUser']);
         Route::put('/requettes/{id}/recevoir-dapg', [RequetteController::class, 'recevoirRequetteCAT2']);
+        Route::put('requettes/{id}/retourner-dapg', [RequetteController::class, 'retournerRequetteCAT2']);
         Route::post('/dossiers/{dossier}/pjs-details', [DossierController::class, 'addPjsFromDetails']);
         Route::delete('/pjs/{id}', [DossierController::class, 'deletePj']);
         Route::put('/dossier/{id}/numero-dapg-sortie', [DossierController::class, 'updateNumeroDapgSortie']);

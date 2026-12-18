@@ -2272,6 +2272,85 @@ class RequetteController extends Controller
             'data' => $requette->only(['id', 'numero', 'etat', 'tr_dapg', 'date_tr_dapg']),
         ], 200);
     }
+
+
+    /** إرجاع الاجراء من طرف الوزارة إلى المحكمة (CAT-2) */
+    public function retournerRequetteCAT2(Request $request, $id, OperationService $operationService)
+    {
+        $validated = $request->validate([
+            'observation' => 'required|string',
+        ], [
+            'observation.required' => 'المرجو إدخال سبب الارجاع',
+        ]);
+
+        return DB::transaction(function () use ($id, $validated, $operationService) {
+            $requette = Requette::with('typerequette')->lockForUpdate()->findOrFail($id);
+
+            if ($requette->typerequette?->cat !== 'CAT-2') {
+                return response()->json(['message' => 'هذه العملية خاصة بإجراءات استكمال الملف'], 403);
+            }
+            if ($requette->tr_dapg === 'OK') {
+                return response()->json(['message' => 'تم تسلم هذا الإجراء مسبقاً، لا يمكن إرجاعه'], 422);
+            }
+            if ($requette->etat_tribunal !== 'TR') {
+                return response()->json(['message' => 'هذا الإجراء لم ينجز بعد من طرف المحكمة'], 422);
+            }
+
+            // --- Réinitialisation : tribunal ---
+            $requette->etat_tribunal = null;
+            $requette->date_etat_tribunal = null;
+            $requette->user_tribunal = null;
+
+            // --- Réinitialisation : greffe ---
+            $requette->etat_greffe = 'KO';
+            $requette->date_envoi_greffe = null;
+            $requette->date_etat_greffe = null;
+            $requette->user_greffe = null;
+            $requette->motif_greffe_id = null;
+            $requette->observation_greffe = null;
+            $requette->date_observation_greffe = null;
+            $requette->nbr_redirection = 1;
+            $requette->observation_redirection = null;
+            $requette->redirecton_greffe_sglb_tr = false;
+            $requette->date_redirecton_greffe_sglb_tr = null;
+            $requette->observation_redirecton_greffe_sglb_tr = null;
+
+            // --- Réinitialisation : parquet ---
+            $requette->etat_parquet = 'KO';
+            $requette->date_envoi_parquet = null;
+            $requette->date_etat_parquet = null;
+            $requette->user_parquet = null;
+
+            // --- Retour DAPG (bandeau edit-requettes-tribunal) ---
+            $requette->etat_retour_dapg_tr = 'KO';
+            $requette->date_retour_dapg_tr = now()->format('Y-m-d H:i:s.v');
+            $requette->observation_retour_dapg_tr = $validated['observation'];
+            $requette->nbr_redirections_dapg_tr = ($requette->nbr_redirections_dapg_tr ?? 1) + 1;
+            $requette->save();
+
+            // --- Statut KO (dernier statut) ---
+            $id_statut = StatutRequette::where('code', 'KO')->value('id');
+            if ($id_statut) {
+                $requette->statutrequettes()->attach($id_statut);
+            }
+
+            // --- Historique ---
+            $operationService->logOperation(
+                $requette->dossier_id,
+                'DAPG-RETOURNER-REQUETTE',
+                $requette->id,
+                (int) Auth::id(),
+                $validated['observation']
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'تم إرجاع الإجراء بنجاح',
+                'data' => $requette->only(['id', 'numero', 'etat_tribunal', 'etat_retour_dapg_tr', 'date_retour_dapg_tr', 'observation_retour_dapg_tr']),
+            ], 200);
+        });
+    }
+
     // ========================================================================
     // Écran 1 : requettes.component (vue globale, toutes requêtes)
     // ========================================================================
