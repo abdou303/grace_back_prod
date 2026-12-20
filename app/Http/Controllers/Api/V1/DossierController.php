@@ -3219,25 +3219,6 @@ class DossierController extends Controller
             });
         }
 
-        // تاريخ الانجاز : D -> date_etat_ok / R -> date_tr_tribunal si tr_tribunal = OK (même règle que la grille)
-        $readyDebut = $this->extractDate($f['date_readiness_debut'] ?? null);
-        $readyFin   = $this->extractDate($f['date_readiness_fin'] ?? null);
-        if ($readyDebut || $readyFin) {
-            $bornes = function ($q, string $col) use ($readyDebut, $readyFin) {
-                if ($readyDebut) $q->whereDate($col, '>=', $readyDebut);
-                if ($readyFin)   $q->whereDate($col, '<=', $readyFin);
-            };
-            $query->where(function ($w) use ($bornes) {
-                $w->where(function ($d) use ($bornes) {
-                    $d->where('originedossier', 'D');
-                    $bornes($d, 'date_etat_ok');
-                })->orWhere(function ($r) use ($bornes) {
-                    $r->where('originedossier', 'R')->where('tr_tribunal', 'OK');
-                    $bornes($r, 'date_tr_tribunal');
-                });
-            });
-        }
-
         // تاريخ التسلم من طرف الوزارة
         $dapgDebut = $this->extractDate($f['date_tr_dapg_debut'] ?? null);
         $dapgFin   = $this->extractDate($f['date_tr_dapg_fin'] ?? null);
@@ -3368,6 +3349,34 @@ class DossierController extends Controller
             $query->whereNotNull('date_sortie')
                 ->where('date_sortie', '!=', '')
                 ->whereDate('date_sortie', '>', $f['date_sortie']);
+        }
+
+        // التي تم ارجاعها (من طرف الوزارة) : ALL = tous | KO = pas encore refaits | OK = refaits
+        if (!empty($f['retour_dapg'])) {
+            if ($f['retour_dapg'] === 'ALL') {
+                $query->whereNotNull('etat_retour_dapg_tr');
+            } else {
+                $query->where('etat_retour_dapg_tr', $f['retour_dapg']);
+            }
+        }
+
+        // تاريخ الانجاز : D -> date_etat_ok / R -> date_tr_tribunal si tr_tribunal = OK (même règle que la grille)
+        $readyDebut = $this->extractDate($f['date_readiness_debut'] ?? null);
+        $readyFin   = $this->extractDate($f['date_readiness_fin'] ?? null);
+        if ($readyDebut || $readyFin) {
+            $bornes = function ($q, string $col) use ($readyDebut, $readyFin) {
+                if ($readyDebut) $q->whereDate($col, '>=', $readyDebut);
+                if ($readyFin)   $q->whereDate($col, '<=', $readyFin);
+            };
+            $query->where(function ($w) use ($bornes) {
+                $w->where(function ($d) use ($bornes) {
+                    $d->where('originedossier', 'D');
+                    $bornes($d, 'date_etat_ok');
+                })->orWhere(function ($r) use ($bornes) {
+                    $r->where('originedossier', 'R')->where('tr_tribunal', 'OK');
+                    $bornes($r, 'date_tr_tribunal');
+                });
+            });
         }
     }
     /**

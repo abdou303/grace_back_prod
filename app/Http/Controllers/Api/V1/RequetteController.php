@@ -2358,6 +2358,25 @@ class RequetteController extends Controller
     {
         $query = $this->buildRequettesQuery($request->input('filters', []), false);
 
+        // Tri par الاسم الكامل (nom puis prénom du détenu)
+        $tri = $request->input('sortModel.0');
+        if (($tri['colId'] ?? null) === 'nom_complet') {
+            $sens = ($tri['sort'] ?? 'asc') === 'desc' ? 'desc' : 'asc';
+            // Nom réel de la table des détenus, lu depuis la relation Dossier::detenu()
+            $tableDetenus = (new Dossier())->detenu()->getRelated()->getTable();
+
+            foreach (['nom', 'prenom'] as $colonne) {
+                $query->orderBy(
+                    Dossier::select("$tableDetenus.$colonne")
+                        ->join($tableDetenus, "$tableDetenus.id", '=', 'dossiers.detenu_id')
+                        ->whereColumn('dossiers.id', 'requettes.dossier_id')
+                        ->limit(1),
+                    $sens
+                );
+            }
+            $request->merge(['sortModel' => []]); // tri déjà appliqué
+        }
+
         return $this->serverSideRows(
             $request,
             $query,
@@ -2404,9 +2423,50 @@ class RequetteController extends Controller
             $query->where(function ($q) {
                 $q->whereNull('tr_dapg')->orWhere('tr_dapg', '!=', 'OK');
             });
-        } elseif (!empty($f['requettes_recues'])) {
-            // requettes.component : switch optionnel "الاجراءات التي تم تسلمها"
-            $query->where('tr_dapg', 'OK');
+        } elseif (!empty($f['reception_dapg'])) {
+            // التسلم من طرف الوزارة : OUI = تم تسلمها | NON = لم يتم تسلمها بعد
+            if ($f['reception_dapg'] === 'OUI') {
+                $query->where('tr_dapg', 'OK');
+            } elseif ($f['reception_dapg'] === 'NON') {
+                $query->where(function ($q) {
+                    $q->whereNull('tr_dapg')->orWhere('tr_dapg', '!=', 'OK');
+                });
+            }
+        }
+
+        // التي تم ارجاعها (من طرف الوزارة) : ALL = toutes | KO = pas encore refaites | OK = refaites
+        if (!empty($f['retour_dapg'])) {
+            if ($f['retour_dapg'] === 'ALL') {
+                $query->whereNotNull('etat_retour_dapg_tr');
+            } else {
+                $query->where('etat_retour_dapg_tr', $f['retour_dapg']);
+            }
+        }
+
+        // نوع الاجراء : CAT-1 = طلبات تهيء ملف | CAT-2 = الاجوبة
+        if (!empty($f['cat_requette'])) {
+            $query->whereHas('typerequette', function ($q) use ($f) {
+                $q->where('cat', $f['cat_requette']);
+            });
+        }
+
+        // تاريخ الانجاز (من طرف ن ع) : uniquement les requêtes منجزة
+        if (!empty($f['date_realisation_debut']) || !empty($f['date_realisation_fin'])) {
+            $query->where('etat_tribunal', 'TR');
+        }
+
+        // Filtres من / الى : تاريخ الانجاز et تاريخ التسلم
+        $periodes = [
+            'date_realisation' => 'date_etat_tribunal',
+            'date_reception'   => 'date_tr_dapg',
+        ];
+        foreach ($periodes as $filtre => $colonne) {
+            if (!empty($f[$filtre . '_debut'])) {
+                $query->whereDate($colonne, '>=', $f[$filtre . '_debut']);
+            }
+            if (!empty($f[$filtre . '_fin'])) {
+                $query->whereDate($colonne, '<=', $f[$filtre . '_fin']);
+            }
         }
 
         if (!empty($f['numero'])) {
