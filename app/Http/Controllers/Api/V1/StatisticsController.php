@@ -13,7 +13,7 @@ class StatisticsController extends Controller
     {
         $range = $request->input('range');
         $from = $request->input('from');
-        $to = $request->input('to');
+        $to = $request->input('to') ? $request->input('to') . ' 23:59:59' : null;
 
         $query = Dossier::query();
         /* $query_dossier = Dossier::query()->where(function ($query) {
@@ -78,17 +78,14 @@ class StatisticsController extends Controller
                     })->count(),
             ],
 
-            'requettes_per_tribunal' => (clone $query_requette)
-                ->select('tribunal_id')
-                ->with('tribunal:id,libelle')
-                ->where('etat', 'TR')
-                ->selectRaw('
-                    count(*) as count,
-                    SUM(CASE WHEN etat_tribunal = \'TR\' THEN 1 ELSE 0 END) as count_ok,
-                    SUM(CASE WHEN etat_tribunal = \'NT\' OR etat_tribunal IS NULL THEN 1 ELSE 0 END) as count_ko_or_null
-                ')
-                ->groupBy('tribunal_id')
-                ->get(),
+            'requettes_per_tribunal' => $this->requettesParTribunal($query_requette),
+
+            'requettes_per_tribunal_cat' => [
+                'CAT-1' => $this->requettesParTribunal($query_requette, 'CAT-1'),
+                'CAT-2' => $this->requettesParTribunal($query_requette, 'CAT-2'),
+            ],
+
+            'requettes_par_cat' => $this->statsParCat($query_requette),
 
             'total_dossiers' => (clone $query_dossier)->count(),
 
@@ -146,11 +143,50 @@ class StatisticsController extends Controller
     }
 
 
+    /** Requêtes confirmées par tribunal (toutes, ou une seule catégorie) */
+    private function requettesParTribunal($query, ?string $cat = null)
+    {
+        return (clone $query)
+            ->select('tribunal_id')
+            ->with('tribunal:id,libelle')
+            ->where('etat', 'TR')
+            ->when($cat, fn($q) => $q->whereHas('typerequette', fn($t) => $t->where('cat', $cat)))
+            ->selectRaw('
+                count(*) as count,
+                SUM(CASE WHEN etat_tribunal = \'TR\' THEN 1 ELSE 0 END) as count_ok,
+                SUM(CASE WHEN etat_tribunal = \'NT\' OR etat_tribunal IS NULL THEN 1 ELSE 0 END) as count_ko_or_null,
+                SUM(CASE WHEN tr_dapg = \'OK\' THEN 1 ELSE 0 END) as count_recus_dapg
+            ')
+            ->groupBy('tribunal_id')
+            ->get();
+    }
+
+    /** Détail des requêtes par catégorie : mêmes règles que requettes_traites_stats */
+    private function statsParCat($query)
+    {
+        return collect(['CAT-1', 'CAT-2'])->map(function ($cat) use ($query) {
+            $q = (clone $query)->whereHas('typerequette', fn($t) => $t->where('cat', $cat));
+
+            return [
+                'cat'        => $cat,
+                'total'      => (clone $q)->count(),
+                'traite'     => (clone $q)->where('etat_tribunal', 'TR')->count(),
+                'non_traite' => (clone $q)
+                    ->where('etat', 'TR')
+                    ->where(function ($w) {
+                        $w->where('etat_tribunal', '!=', 'TR')
+                            ->orWhereNull('etat_tribunal');
+                    })->count(),
+                'recus'      => (clone $q)->where('tr_dapg', 'OK')->count(),
+            ];
+        });
+    }
+
     public function getDossierStatsByTR(Request $request, $tr_id)
     {
         $range = $request->input('range');
         $from = $request->input('from');
-        $to = $request->input('to');
+        $to = $request->input('to') ? $request->input('to') . ' 23:59:59' : null;
 
         $query = Dossier::query();
         /* $query_dossier = Dossier::query()
@@ -218,6 +254,8 @@ class StatisticsController extends Controller
                     })->count(),
             ],
 
+            'requettes_par_cat' => $this->statsParCat((clone $query_requette)->where('etat', 'TR')),
+
             'total_dossiers' => (clone $query_dossier)->count(),
 
             'dossiers_traites_stats' => [
@@ -265,7 +303,7 @@ class StatisticsController extends Controller
     {
         $range = $request->input('range');
         $from = $request->input('from');
-        $to = $request->input('to');
+        $to = $request->input('to') ? $request->input('to') . ' 23:59:59' : null;
 
         $query = Dossier::query();
         $query_requette = Requette::query()
