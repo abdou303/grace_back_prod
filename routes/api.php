@@ -156,6 +156,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/dossiers/{id}/pjs', [DossierController::class, 'getPjs']);
         Route::get('/requettes/{id}/pjs', [RequetteController::class, 'getPjs']);
         Route::get('/statistiques', [StatisticsController::class, 'getDossierStats']);
+        Route::get('/mes-receptions', [DossierController::class, 'mesReceptions']);
         Route::get('/statistiques/{tr_id}', [StatisticsController::class, 'getDossierStatsByTR']);
         Route::post('/change-password', [AuthController::class, 'changePassword']);
         Route::post('/dossiers/search-multiple', [DossierController::class, 'searchMultiple']);

@@ -4887,6 +4887,36 @@ class DossierController extends Controller
             ]);
         });
     }
+
+
+    /** Accueil DAPG-GRACES / DAPG-LC : réceptions faites par l'utilisateur connecté */
+    public function mesReceptions()
+    {
+        $typeTable = (new TypeRequette())->getTable();
+
+        $base = fn() => DB::table('historiques_operations as h')
+            ->join('operations as o', 'o.id', '=', 'h.operation_id')
+            ->leftJoin('requettes as r', 'r.id', '=', 'h.requette_id')
+            ->leftJoin("$typeTable as t", 't.id', '=', 'r.typerequette_id')
+            ->where('o.code', 'DAPG-RECEVOIR-DOSSIER')
+            ->where('h.user_id', (int) Auth::id());
+
+        return response()->json([
+            // D (sans requête) ou R (requête CAT-1)
+            'dossiers_recus' => $base()
+                ->join('dossiers as d', 'd.id', '=', 'h.dossier_id')
+                ->where('d.tr_dapg', 'OK')
+                ->where(fn($q) => $q->whereNull('t.cat')->orWhere('t.cat', '!=', 'CAT-2'))
+                ->distinct()
+                ->count('h.dossier_id'),
+
+            'reponses_cat2' => $base()
+                ->where('t.cat', 'CAT-2')
+                ->where('r.tr_dapg', 'OK')
+                ->distinct()
+                ->count('h.requette_id'),
+        ]);
+    }
    /* public function recevoirDossierDapg(Request $request, $id)
     {
         $dossier = Dossier::findOrFail($id);
