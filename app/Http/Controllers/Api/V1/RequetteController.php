@@ -2434,10 +2434,12 @@ class RequetteController extends Controller
             }
         }
 
-        // التي تم ارجاعها (من طرف الوزارة) : ALL = toutes | KO = pas encore refaites | OK = refaites
+        // التي تم ارجاعها : uniquement les requêtes retournées par la DAPG (date de retour renseignée)
+        // ALL = toutes | KO = pas encore refaites | OK = refaites
         if (!empty($f['retour_dapg'])) {
+            $query->whereNotNull('date_retour_dapg_tr');
             if ($f['retour_dapg'] === 'ALL') {
-                $query->whereNotNull('etat_retour_dapg_tr');
+                $query->whereIn('etat_retour_dapg_tr', ['KO', 'OK']);
             } else {
                 $query->where('etat_retour_dapg_tr', $f['retour_dapg']);
             }

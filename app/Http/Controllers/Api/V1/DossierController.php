@@ -3351,10 +3351,12 @@ class DossierController extends Controller
                 ->whereDate('date_sortie', '>', $f['date_sortie']);
         }
 
-        // التي تم ارجاعها (من طرف الوزارة) : ALL = tous | KO = pas encore refaits | OK = refaits
+        // التي تم ارجاعها : uniquement les dossiers retournés par la DAPG (date de retour renseignée)
+        // ALL = tous | KO = pas encore refaits | OK = refaits
         if (!empty($f['retour_dapg'])) {
+            $query->whereNotNull('date_retour_dapg_tr');
             if ($f['retour_dapg'] === 'ALL') {
-                $query->whereNotNull('etat_retour_dapg_tr');
+                $query->whereIn('etat_retour_dapg_tr', ['KO', 'OK']);
             } else {
                 $query->where('etat_retour_dapg_tr', $f['retour_dapg']);
             }
