@@ -2480,6 +2480,7 @@ class DossierController extends Controller
         $map = $this->arNormMap();
         $s = ' ' . trim((string) $s);
         $s = str_replace(array_keys($map), array_values($map), $s);
+        $s = str_replace(' عبد ال', ' عبدال', $s);   // "عبد الرحيم" = "عبدالرحيم"
         $s = str_replace(' ال', ' ', $s);   // "ال" en début de mot
         $s = str_replace(' ', '', $s);
         return mb_strtoupper($s, 'UTF-8');
@@ -2493,6 +2494,7 @@ class DossierController extends Controller
         foreach ($this->arNormMap() as $from => $to) {
             $expr = "REPLACE($expr, N'$from', N'$to')";
         }
+        $expr = "REPLACE($expr, N' عبد ال', N' عبدال')";
         $expr = "REPLACE($expr, N' ال', N' ')";
         $expr = "REPLACE($expr, N' ', N'')";
         return "UPPER($expr)";
@@ -2505,6 +2507,14 @@ class DossierController extends Controller
         $cin           = trim((string) $request->input('cin'));
         $num_det       = trim((string) $request->input('numero_detention'));
         $user_tribunal = $request->input('user_tribunal');
+
+        // Valeurs sans aucun chiffre de 1 à 9 ("0", "غير متوفر", "---") : ignorées
+        if (!preg_match('/[1-9١-٩]/u', $cin)) {
+            $cin = '';
+        }
+        if (!preg_match('/[1-9١-٩]/u', $num_det)) {
+            $num_det = '';
+        }
 
         // Point 3 : toutes les affaires du dossier actuel (pas seulement la 1ère)
         $affaires = $dossier_id
@@ -2545,6 +2555,8 @@ class DossierController extends Controller
         }
 
         $query->where(function ($q) use ($nom, $prenom, $cin, $num_det, $affaires) {
+            // Aucun critère exploitable => aucun résultat
+            $q->whereRaw('1 = 0');
 
             // Point 2 : nom ET prénom comparés après normalisation (2 ordres)
             if ($nom !== '' && $prenom !== '') {
